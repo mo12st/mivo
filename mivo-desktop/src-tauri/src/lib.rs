@@ -2534,12 +2534,16 @@ async fn probe_stream_size(url: String, referer: Option<String>,
         return Ok(SizeProbe::classified(cat, Some(status), mime_opt));
     }
     if ctype.contains("text/html") {
-        return Ok(SizeProbe::classified("html-response",
-            Some(status), mime_opt));
+        let mut out = SizeProbe::classified("html-response",
+            Some(status), mime_opt);
+        out.first_bytes = Some("html".to_string());
+        return Ok(out);
     }
     if ctype.contains("application/json") || ctype.contains("+json") {
-        return Ok(SizeProbe::classified("invalid-response",
-            Some(status), mime_opt));
+        let mut out = SizeProbe::classified("invalid-response",
+            Some(status), mime_opt);
+        out.first_bytes = Some("json-or-empty".to_string());
+        return Ok(out);
     }
     let mut bytes = None;
     if let Some(cr) = resp.headers().get(reqwest::header::CONTENT_RANGE)
@@ -2570,7 +2574,11 @@ async fn probe_stream_size(url: String, referer: Option<String>,
     }
     if let Some(cat) = classify_proxy_body(&head) {
         if !(cat == "invalid-response" && head.is_empty()) {
-            return Ok(SizeProbe::classified(cat, Some(status), mime_opt));
+            // Name the body: 206 octet-stream invalid-response alone
+            // cannot separate soft refusal from a bogus URL.
+            let mut out = SizeProbe::classified(cat, Some(status), mime_opt);
+            out.first_bytes = Some(first_bytes_category(&head).to_string());
+            return Ok(out);
         }
     }
     // Chunked direct streams have no Content-Length to measure; the
@@ -7856,7 +7864,14 @@ fn classify_proxy_body(bytes: &[u8]) -> Option<&'static str> {
     // <error in a comment or title is still a manifest.
     let mut xml_root = t.as_str();
     if let Some(rest) = xml_root.strip_prefix("<?xml") {
-        xml_root = rest.split_once("?>")
+        match rest.split_once("?>") {
+            Some((_, after)) => xml_root = after.trim_start(),
+            // Unterminated declaration in the head: not media.
+            None => return Some("invalid-response"),
+        }
+    }
+    if let Some(rest) = xml_root.strip_prefix("<!doctype") {
+        xml_root = rest.split_once('>')
             .map_or("", |(_, after)| after.trim_start());
     }
     while let Some(rest) = xml_root.strip_prefix("<!--") {
@@ -8180,6 +8195,9 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
                     // no-Range source fails over instead of burning
                     // hundreds of MB (v1.8.21).
                     if start > 16 * 1024 * 1024 {
+                        for h in headers.iter_mut() {
+                            if h.0 == "Cache-Control" { h.1 = "no-store".to_string(); }
+                        }
                         headers.push(("X-Mivo-Failure".to_string(),
                             "range-unsupported".to_string()));
                         headers.push(("Content-Length".to_string(),
@@ -8215,6 +8233,9 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
                         headers.push(("X-Mivo-Failure".to_string(), cat.to_string()));
                         headers.push(("Content-Type".to_string(), "text/plain".to_string()));
                         headers.push(("Content-Length".to_string(), "0".to_string()));
+                        for h in headers.iter_mut() {
+                            if h.0 == "Cache-Control" { h.1 = "no-store".to_string(); }
+                        }
                         return Ok((502, headers, Vec::new()));
                     }
                     if let Some(ct) = effective_media_type(
@@ -8290,6 +8311,9 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
                     "text/plain".to_string()));
                 headers.push(("Content-Length".to_string(),
                     "0".to_string()));
+                for h in headers.iter_mut() {
+                    if h.0 == "Cache-Control" { h.1 = "no-store".to_string(); }
+                }
                 return Ok((502, headers, Vec::new()));
             }
         }
@@ -8322,6 +8346,9 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
             headers.push(("X-Mivo-Failure".to_string(), cat.to_string()));
             headers.push(("Content-Type".to_string(), "text/plain".to_string()));
             headers.push(("Content-Length".to_string(), "0".to_string()));
+            for h in headers.iter_mut() {
+                if h.0 == "Cache-Control" { h.1 = "no-store".to_string(); }
+            }
             return Ok((502, headers, Vec::new()));
         }
     }
@@ -10567,6 +10594,18 @@ mod tests {
         assert_eq!(proxy_reject_category(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A], "image/png"), Some("invalid-response"));
         // TS magic beats a lying image type.
         assert_eq!(proxy_reject_category(&[0x47, 0x40, 0x11, 0x10], "image/jpeg"), None);
+        // XML root-element verdicts: comment/title mentions and
+        // <errors> are not error bodies; doctype/unterminated
+        // declarations cannot smuggle one past.
+        assert_eq!(classify_proxy_body(b"<?xml?><!-- <error --><MPD/>"),
+            Some("unsupported-manifest"));
+        assert_eq!(classify_proxy_body(b"<!--c--><Error><Code>x</Code></Error>"),
+            Some("invalid-response"));
+        assert_eq!(classify_proxy_body(b"<errors><item/></errors>"), None);
+        assert_eq!(classify_proxy_body(b"<!DOCTYPE x><Error/>"),
+            Some("invalid-response"));
+        assert_eq!(classify_proxy_body(b"<?xml version=\"1.0\""),
+            Some("invalid-response"));
     }
 
     #[test]

@@ -47,3 +47,18 @@ test('failure layer taxonomy', () => {
   assert.equal(failureLayer('proxy-fail status=403'), 'proxy');
   assert.equal(failureLayer('something else'), 'unknown');
 });
+
+test('crash.log wrapped lines and validated summary', () => {
+  const s = scorecard([
+    'hunt-provider message="hunt-provider provider=Miruro searchMs=1 linksMs=2 pages=1 streams=2 dub=0 state=found" provider=Miruro host=- ms=3',
+    'extract-ok provider=Miruro host=cdn.example streams=2 ms=10',
+    'probe-verdict provider=Miruro state=validated category=ok segment=ok',
+    'probe-verdict provider=AniWatch state=probed category=inconclusive',
+    'probe-verdict provider=AniWatch state=probed category=invalid-response',
+  ].join('\n'));
+  assert.equal(s.summary.candidates, 2);
+  assert.equal(s.summary.extractStreams, 2);
+  assert.equal(s.summary.validated, 1);
+  assert.equal(s.summary.probeInconclusive, 1);
+  assert.equal(s.summary.probeFailed, 1);
+});

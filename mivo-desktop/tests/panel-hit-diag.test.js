@@ -31,8 +31,9 @@ test("geometry measures elementFromPoint at the audiosubs centre", () => {
 test("the page logs down and click targets in the control strip", () => {
   assert.ok(main.includes(
     'for (const kind of ["pointerdown", "pointerup", "pointercancel", "click"])'));
-  for (const field of ["button=${", "inStrip=${", "msSinceDown=${",
-      "downTarget=${", "sameNode=${"])
+  for (const field of ["button=${e.button}", "in-strip=${",
+      "ms-since-down=${", "downTarget=${", "sameNode=${",
+      "let diagDown = null;"])
     assert.ok(main.includes(field), `diag-ctl-pointer is missing ${field}`);
   assert.ok(main.includes("diag-ctl-pointer kind=${kind}"));
   // The idle row is pointer-events:none, so the down target is NOT

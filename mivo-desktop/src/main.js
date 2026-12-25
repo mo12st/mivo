@@ -19188,26 +19188,36 @@ function renderVideoPlayer(item, url, opts = {}) {
   // Swallowed-click hunt (run 51808735731): a pointerdown with no
   // click line. down/up/cancel/click with target identity separates
   // a cancel, a retargeted up, and a click on a common ancestor.
-  let ctlDown = null;
+  // The down is recorded before the strip gate: a down outside the
+  // strip with an up inside is itself a swallowed-click signature.
+  let diagDown = null;
   for (const kind of ["pointerdown", "pointerup", "pointercancel", "click"])
     el.addEventListener(kind, (e) => {
       const t = e.target;
-      const ctlRect = el.querySelector(".ctl")?.getBoundingClientRect();
-      const inStrip = !!(ctlRect && e.clientY >= ctlRect.top);
-      if (!t?.closest?.(".ctl") && !inStrip) return;
       const name = (n) => n?.id
         || String(n?.className?.baseVal ?? n?.className ?? n?.tagName ?? "-").slice(0, 40);
-      if (kind === "pointerdown") ctlDown = { target: t, at: Date.now() };
+      if (kind === "pointerdown")
+        diagDown = { target: t, label: name(t), at: Date.now(),
+          pointerId: e.pointerId };
+      const ctlRect = el.querySelector(".ctl")?.getBoundingClientRect();
+      const inStrip = !!(ctlRect && e.clientX >= ctlRect.left
+        && e.clientX <= ctlRect.right && e.clientY >= ctlRect.top
+        && e.clientY <= ctlRect.bottom);
+      if (!t?.closest?.(".ctl")
+          && !(ctlRect && e.clientY >= ctlRect.top)) return;
+      const down = diagDown && Date.now() - diagDown.at <= 10000
+        ? diagDown : null;
       phaseLog(`diag-ctl-pointer kind=${kind}`
         + ` target=${name(t)}`
-        + ` button=${t.closest?.("button")?.id || "-"}`
-        + ` inStrip=${inStrip}`
-        + ` msSinceDown=${ctlDown ? Date.now() - ctlDown.at : -1}`
-        + ` downTarget=${ctlDown ? name(ctlDown.target) : "-"}`
-        + ` sameNode=${ctlDown ? t === ctlDown.target : false}`
+        + ` closest=${t.closest?.("button")?.id || "-"}`
+        + ` button=${e.button}`
+        + ` in-strip=${inStrip}`
+        + ` downTarget=${down ? down.label : "-"}`
+        + ` sameNode=${down ? t === down.target : "-"}`
+        + ` ms-since-down=${down ? Date.now() - down.at : "-"}`
         + ` idle=${el.classList.contains("idle")}`
         + ` warming=${el.classList.contains("warming")}`);
-      if (kind === "click" || kind === "pointercancel") ctlDown = null;
+      if (kind === "click" || kind === "pointercancel") diagDown = null;
     }, true);
   el.addEventListener("focusin", wake);
   wake();
