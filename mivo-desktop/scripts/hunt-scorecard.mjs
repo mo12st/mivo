@@ -33,7 +33,13 @@ export function scorecard(text) {
     else if (line.includes('hunt-provider') && f.provider) {
       const r = row(f.provider);
       if (f.state === 'queued') r.attempted = true;
-      if (f.found) r.candidates += Number(f.found) || 0;
+      // The real hunt-provider settle line carries streams=<found>
+      // (main.js), never found=; counting only found= made every
+      // real scorecard read candidates=0. found= stays accepted
+      // for older logs. One settle line per provider per hunt, so
+      // summing is the hunt total, not a double count.
+      const n = f.streams ?? f.found;
+      if (n != null) r.candidates += Number(n) || 0;
     } else if (line.includes('extract-ok') && f.provider) row(f.provider).extractOk++;
     else if (line.includes('extract-fail') && f.provider) {
       const r = row(f.provider); r.extractFail++;

@@ -24,6 +24,19 @@ test('scorecard joins stages with denominators', () => {
   assert.equal(ani.failureLayers.extract, 1);
   assert.equal(s.timeline.pickMs, '1200');
 });
+test('real hunt-provider settle line streams= counts as candidates', () => {
+  // Verbatim shape from main.js settle line; the aggregator used
+  // to count found= only, so every real log read candidates=0.
+  const s = scorecard([
+    'hunt-provider provider=Miruro state=queued idx=0',
+    'hunt-provider provider=Miruro searchMs=900 linksMs=1400 pages=2 streams=3 dub=0 state=found',
+    'candidate name=Miruro streams=3 decision=planned reason=-',
+    'hunt-provider provider=AniWatch state=queued idx=1',
+    'hunt-provider provider=AniWatch searchMs=2000 linksMs=-1 pages=0 streams=0 dub=0 state=failed reason=timeout',
+  ].join('\n'));
+  assert.equal(s.summary.candidates, 3);
+  assert.equal(s.summary.attempted, 2);
+});
 test('not-attempted is distinct from zero candidates', () => {
   const s = scorecard('extract-fail provider=Ghost code=timeout');
   assert.equal(s.providers[0].attempted, false);
