@@ -7850,7 +7850,22 @@ fn classify_proxy_body(bytes: &[u8]) -> Option<&'static str> {
     // XML error bodies (S3/GCS AccessDenied) and image error/ad
     // bodies are not media; delivered as bytes they stall instead
     // of failing over honestly.
-    if t.starts_with("<?xml") || t.starts_with("<error") {
+    // An XML declaration alone is not an error body: every DASH
+    // manifest carries one and must reach the <mpd branch below.
+    // Test the root element, not the body: a manifest mentioning
+    // <error in a comment or title is still a manifest.
+    let mut xml_root = t.as_str();
+    if let Some(rest) = xml_root.strip_prefix("<?xml") {
+        xml_root = rest.split_once("?>")
+            .map_or("", |(_, after)| after.trim_start());
+    }
+    while let Some(rest) = xml_root.strip_prefix("<!--") {
+        xml_root = rest.split_once("-->")
+            .map_or("", |(_, after)| after.trim_start());
+    }
+    if xml_root.strip_prefix("<error").is_some_and(|rest| {
+        rest.starts_with(['>', ' ', '\t', '\r', '\n', '/'])
+    }) {
         return Some("invalid-response");
     }
     if bytes.starts_with(&[0x89, b'P', b'N', b'G'])
