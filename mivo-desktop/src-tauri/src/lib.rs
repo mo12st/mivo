@@ -3822,6 +3822,10 @@ fn resolve_embed<'a>(
             };
             let internal_owned = internal.to_string();
             let mut branch_visited = visited.clone();
+            // The target was inserted above only to dedupe siblings;
+            // the branch must not inherit it or resolve_embed's own
+            // visited check returns empty before fetching (chain dead).
+            branch_visited.remove(&target);
             jobs.push(async move {
                 resolve_embed(&target, &internal_owned, Some(&referer),
                     depth + 1, &mut branch_visited).await
@@ -7843,6 +7847,19 @@ fn classify_proxy_body(bytes: &[u8]) -> Option<&'static str> {
     if t.starts_with('{') || t.starts_with('[') {
         return Some("invalid-response");
     }
+    // XML error bodies (S3/GCS AccessDenied) and image error/ad
+    // bodies are not media; delivered as bytes they stall instead
+    // of failing over honestly.
+    if t.starts_with("<?xml") || t.starts_with("<error") {
+        return Some("invalid-response");
+    }
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G'])
+        || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        || bytes.starts_with(b"GIF8")
+        || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF"
+            && &bytes[8..12] == b"WEBP") {
+        return Some("invalid-response");
+    }
     // DASH: no DASH engine in this player, so an MPD (valid or
     // malformed) is unsupported-manifest, never dressed as video.
     if t.contains("<mpd") {
@@ -7885,6 +7902,19 @@ fn proxy_reject_category(bytes: &[u8], content_type: &str) -> Option<&'static st
             Some("invalid-response")
         } else { None }
     })
+}
+/// Range slices from mid-file are not file heads: a seek landing
+/// on a '{' byte is media, not a JSON error page. Only classify
+/// bodies that start at offset 0 (or unknown/suffix treated as 0
+/// only when the caller cannot prove otherwise).
+fn proxy_reject_category_at(bytes: &[u8], content_type: &str,
+    range_start: Option<u64>) -> Option<&'static str> {
+    match range_start {
+        Some(n) if n > 0 => {
+            if bytes.is_empty() { Some("invalid-response") } else { None }
+        }
+        _ => proxy_reject_category(bytes, content_type),
+    }
 }
 fn effective_media_type<'a>(upstream: &'a str, bytes: &[u8],
     stream: &str) -> Option<&'a str> {
@@ -8097,7 +8127,12 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
         // browser asks again and this handler fetches fresh, so a stale
         // manifest falls back to a real request rather than into a
         // broken play.
-        ("Cache-Control".to_string(), if looks_playlist {
+        // A refusal must never be cached: WebView2 would replay
+        // the 403/502 on retry even after a session cookie is
+        // minted or the candidate is re-hunted.
+        ("Cache-Control".to_string(), if status >= 400 {
+            "no-store".to_string()
+        } else if looks_playlist {
             "private, max-age=15".to_string()
         } else {
             "private, max-age=3600".to_string()
@@ -8152,7 +8187,7 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
                         let to = (end + 1).saturating_sub(chunk_start).min(chunk.len());
                         if to > from { slice.extend_from_slice(&chunk[from..to]); }
                     }
-                    if let Some(cat) = proxy_reject_category(&slice, &content_type) {
+                    if let Some(cat) = proxy_reject_category_at(&slice, &content_type, Some(start as u64)) {
                         let provider = session_id
                             .and_then(provider_for_session_id)
                             .unwrap_or_else(|| "-".to_string());
@@ -8256,7 +8291,7 @@ AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
         return Ok((status, headers, rewritten.into_bytes()));
     }
     if status < 400 {
-        if let Some(cat) = proxy_reject_category(&bytes, &content_type) {
+        if let Some(cat) = proxy_reject_category_at(&bytes, &content_type, range_start.map(|n| n as u64)) {
             // Non-media (JSON/HTML/error body) is never delivered
             // to the player as 206 application/json: reject here
             // so the candidate is skipped with a full log line.
@@ -10509,6 +10544,14 @@ mod tests {
             Some("html-response"));
         assert_eq!(proxy_reject_category(b"\0\0\0\x18ftypisom\0\0\0\0", "application/json"), None);
         assert_eq!(proxy_reject_category(b"#EXTM3U\n#EXTINF:6,\nseg.ts", "application/vnd.apple.mpegurl"), None);
+        // Mid-file range slice starting on '{' is media, not JSON.
+        assert_eq!(proxy_reject_category_at(b"{\x00\x01media", "video/mp4", Some(1048576)), None);
+        assert_eq!(proxy_reject_category_at(b"{\"error\":1}", "application/json", Some(0)), Some("invalid-response"));
+        // XML/image error bodies are not media.
+        assert_eq!(proxy_reject_category(b"<?xml version=\"1.0\"?><Error><Code>AccessDenied</Code></Error>", "application/xml"), Some("invalid-response"));
+        assert_eq!(proxy_reject_category(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A], "image/png"), Some("invalid-response"));
+        // TS magic beats a lying image type.
+        assert_eq!(proxy_reject_category(&[0x47, 0x40, 0x11, 0x10], "image/jpeg"), None);
     }
 
     #[test]

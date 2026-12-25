@@ -2037,17 +2037,22 @@ async function learnPluginDomains(limit = 24) {
     for (const repo of enabledRepos()) for (const pl of repo.plugins || []) {
       if (!pl?.internalName || !pl.url) continue;
       if (pl.status != null && +pl.status === 0) continue;
+      // No Arabic sources at all: never spend network/CPU learning
+      // domains for plugins the hunt is forbidden to use.
+      if (pl.language === "ar") continue;
+      if (ORCH?.excludedPlaybackSource
+          && ORCH.excludedPlaybackSource(pl, pl.internalName)) continue;
       const rec = known[pl.internalName];
       if (rec && String(rec.v ?? "") === String(pl.version ?? "")) continue;
       if (rec && Date.now() - (rec.t || 0) < 14 * 24 * 3600e3) continue;
       queue.push(pl);
     }
-    queue.sort((a, b) => (a.language === "ar" ? 0 : 1) - (b.language === "ar" ? 0 : 1));
+    // Foreign first: the hunt only ever uses foreign clean sources.
     for (const pl of queue.slice(0, limit)) {
       tried++;
       let rec;
       try {
-        const b64 = await invoke("fetch_plugin_bytes", { url: pl.url });
+        const b64 = await withTimeout(invoke("fetch_plugin_bytes", { url: pl.url }), 15000);
         const got = await ORCH.pluginDomainFromArchive(b64ToBytes(b64),
           { internalName: pl.internalName, name: pl.name,
             iconUrl: pl.iconUrl, description: pl.description });
@@ -12793,6 +12798,11 @@ function huntDubs(item, episode, opts = {}) {
         || (serverNameScore(b.name, { item, episode })
           - serverNameScore(a.name, { item, episode })))
       .slice(0, animeDub ? 8 : 6);
+    // Every known name is offered to the match gate (sources index
+    // a work under whichever name they chose); defined before the
+    // provider loop that scores with it.
+    const dubAltTitles = [item.romajiTitle, item.nativeTitle,
+      ...(item.synonyms || [])].filter((x) => x && x !== item.title);
     for (const prov of dubProviders) {
       if (over() || out.length >= 4) break;
       for (const q of run.queries) {
@@ -12828,13 +12838,6 @@ function huntDubs(item, episode, opts = {}) {
         }
       }
     }
-    // Sources index a work under whichever of its names they chose:
-    // Anikoto returns "Even the Student Council Has Its Holes!" for a
-    // show we know as "Seitokai ni mo Ana wa Aru!". Scoring a result
-    // against item.title alone rejects it, so every known name is
-    // offered to the gate here, as the main hunt already does.
-    const dubAltTitles = [item.romajiTitle, item.nativeTitle,
-      ...(item.synonyms || [])].filter((x) => x && x !== item.title);
     // Arabic dubs mostly live in the repository plugins, so they get a
     // small explicit budget too - only when the curated lanes found
     // nothing, and only real domains.
@@ -14514,12 +14517,14 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
                 elapsedMs: Date.now() - extractT0, budgetMs,
                 work: item?.id, ep: episode ? `S${episode.season}E${episode.episode}` : "-",
                 ms: Date.now() - extractT0 });
-          return direct;
+          return { direct, links, extractErr, budgetMs };
         };
-        const direct = extractPool
+        const extracted = extractPool
           ? await extractPool.run(cand.url, doExtract,
-              { isCancelled: () => run.abandoned }) || []
+              { isCancelled: () => run.abandoned })
           : await doExtract();
+        const { direct = [], links = null, extractErr = null,
+          budgetMs = 0 } = extracted || {};
         const src = noteFilmSource(cand.source || cand.label || "Server",
           cand.url, { streams: direct.length, error: extractErr, links,
             elapsedMs: Date.now() - t0x, budgetMs });
@@ -14534,7 +14539,7 @@ async function collectCandidatesInner(item, episode, run, opts = {}) {
             audioLang: l.audioLang || (ORCH?.dubKindFromEmbedUrl
               ? ORCH.dubKindFromEmbedUrl(cand.url, cand.sourceLang) : null) }));
       } finally { extractionPending--; }
-    })().catch(() => {}));
+    })().catch((e) => logEvent(`extract-embed-fail provider=${cand.source || cand.label || "Server"} host=${hostOf(cand.url)} error=${String(e?.message || e).slice(0, 120)}`)));
   };
   const seenNames = new Set();
   // Animation film with an IMDb identity (Spider-Man: Across the

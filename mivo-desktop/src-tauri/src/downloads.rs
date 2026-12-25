@@ -1220,7 +1220,7 @@ async fn run_hls(app: &tauri::AppHandle, rec: &DownloadRecord, ctrl: &AtomicU8) 
                 _ => {}
             }
             let _ = std::fs::remove_file(&part);
-            let mut resp = match controlled(ctrl, request(&client, remote, referer).send()).await {
+            let mut resp = match controlled(ctrl, request_ctx(&client, remote, referer, &rec.headers, rec.session_id.as_deref()).send()).await {
                 Ok(Ok(r)) => r,
                 Ok(Err(e)) => {
                     seg_err = format!("Connection interrupted ({e}). Resume to continue.");
