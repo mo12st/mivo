@@ -84,6 +84,17 @@ test("fullscreen sequencer: superseded op is skipped", async () => {
   assert.deepEqual(applied, [true, false]);
 });
 
+test("fullscreen sequencer: per-request opts reach apply, no leak", async () => {
+  const applied = [];
+  const seq = O.createFullscreenSequencer(async (on, opts) => {
+    applied.push([on, opts?.elementOnly === true]);
+  });
+  await seq.set(true, { elementOnly: true }); // open-time plan
+  await seq.set(true); // native toggle: window mechanism
+  await seq.set(false);
+  assert.deepEqual(applied, [[true, true], [true, false], [false, false]]);
+});
+
 test("fullscreen sequencer: apply failure does not wedge the chain", async () => {
   let fail = true;
   const applied = [];

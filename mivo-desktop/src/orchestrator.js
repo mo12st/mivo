@@ -608,7 +608,7 @@
       // Reconcile desired with the landed state after a failed
       // apply, without queueing a new transition.
       sync(actual) { desiredState = !!actual; },
-      set(on) {
+      set(on, opts) {
         desiredState = !!on;
         const want = !!on;
         const my = ++seq;
@@ -619,7 +619,7 @@
             // Apply THIS request, not whatever desiredState has
             // become since: reading it late logged on=false for a
             // transition that entered fullscreen.
-            await apply(want);
+            await apply(want, opts);
           } catch { /* apply reconciles desired itself */ }
           // A newer request arrived while applying: its queued op
           // runs next and wins; nothing stale is re-applied here.

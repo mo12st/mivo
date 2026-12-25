@@ -15455,7 +15455,12 @@ function applyWindowForMode(mode) {
     ? ORCH.playerFullscreenPlan(mode, settings.fullscreenOnPlay)
     : (mode === "fullscreen" || settings.fullscreenOnPlay !== false)
       ? "element" : "none";
-  if (plan === "element") setPlayerFullscreen(true);
+  // Element intent only: this open-time request must never drive
+  // the native window. When the engine is already native at open,
+  // taking the window branch fullscreened the whole app with
+  // nobody clicking (run 51784764846: on=true at +13777ms), so
+  // every later double-click toggle was one out of phase.
+  if (plan === "element") setPlayerFullscreen(true, { elementOnly: true });
   else if (document.fullscreenElement || nativeWindowFs || fsByPlayer)
     setPlayerFullscreen(false);
 }
@@ -17243,8 +17248,12 @@ let nativeWindowFs = false;
 // fullscreen before the engine is known — a native failure falls
 // back to HTML5 inside it, and the first native toggle exits the
 // element into the window mechanism.
-async function applyPlayerFullscreen(on) {
-  if (currentPlayback?.native || nativeWindowFs) {
+async function applyPlayerFullscreen(on, opts = {}) {
+  // elementOnly is the open-time plan: it stays on the element
+  // path even when the engine is already native, so element
+  // intent cannot fullscreen the app window at open and invert
+  // the first double-click into an exit.
+  if (!opts.elementOnly && (currentPlayback?.native || nativeWindowFs)) {
     try {
       if (document.fullscreenElement)
         await document.exitFullscreen();
@@ -17295,10 +17304,10 @@ async function applyPlayerFullscreen(on) {
 const fsSequencer = ORCH?.createFullscreenSequencer
   ? ORCH.createFullscreenSequencer(applyPlayerFullscreen)
   : null;
-function setPlayerFullscreen(on) {
+function setPlayerFullscreen(on, opts = {}) {
   fsByPlayer = !!on; // desired state, synchronous for close paths
-  if (fsSequencer) return fsSequencer.set(on);
-  return applyPlayerFullscreen(!!on).catch(() => {});
+  if (fsSequencer) return fsSequencer.set(on, opts);
+  return applyPlayerFullscreen(!!on, opts).catch(() => {});
 }
 function toggleNativeWindowFullscreen() {
   // Toggle against the sequencer's desired state only while a

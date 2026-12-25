@@ -47,6 +47,12 @@ test("fullscreen belongs to the episode element, not the app window", () => {
   assert.equal((main.match(/win\.setFullscreen/g) || []).length, 1);
   assert.match(main, /el\.requestFullscreen\(\)/);
   assert.match(main, /setPlayerFullscreen\(!document\.fullscreenElement\)/);
+  // Open-time element intent must never drive the native window:
+  // with the engine already native at open it fullscreened the
+  // app unclicked (run 51784764846) and inverted double-click.
+  assert.match(main, /setPlayerFullscreen\(true, \{ elementOnly: true \}\)/);
+  assert.match(main,
+    /if \(!opts\.elementOnly && \(currentPlayback\?\.native \|\| nativeWindowFs\)\)/);
   assert.match(css, /\.pl:fullscreen\{[^}]*width:100%!important/);
 });
 
