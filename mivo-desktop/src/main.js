@@ -18272,6 +18272,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       window.__mivoSeekStamp = null;
     }
   });
+  window.__mivoNativePlaying = false;
   armStall("startup", true);
   let playRecorded = false;
   const playT0 = Date.now();
@@ -19298,6 +19299,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       }
     }
     if (state?.error) {
+      window.__mivoNativePlaying = false;
       const reason = String(state.error);
       logEvent(`native-playback-error ${reason.slice(0, 160)}`);
       nativeSink = null;
@@ -19305,6 +19307,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       return;
     }
     if (state?.eof) {
+      window.__mivoNativePlaying = false;
       nativeSink = null;
       if (nativePos > 0) saveProgress(item, ep, nativePos, nativeDur);
       onPlaybackEnded(item, opts);
