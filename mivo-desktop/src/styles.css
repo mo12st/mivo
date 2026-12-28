@@ -3719,3 +3719,13 @@ input,select,textarea{border-radius:10px}
 .ep-car{flex-direction:row;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory}
 .epc{display:block;width:248px;flex:none;padding:0}
 .epc-th{width:248px;height:140px}
+
+/* Professional finish: hierarchy, depth, focus, motion discipline */
+body{letter-spacing:-.005em}
+h1,h2,h3{font-family:var(--font-head);letter-spacing:-.025em}
+.card,.tile,.poster{transition:transform 180ms var(--ease),box-shadow 180ms var(--ease)}
+.card:hover,.tile:hover{transform:translateY(-3px)}
+button{transition:background 160ms var(--ease),color 160ms var(--ease),transform 120ms var(--ease)}
+button:active{transform:scale(.98)}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px;border-radius:8px}
+::selection{background:rgba(240,68,82,.35)}
