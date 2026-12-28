@@ -3707,3 +3707,15 @@ h1,.page-title{letter-spacing:-.02em}
 .ec .th{width:132px;border-radius:9px}
 input,select,textarea{border-radius:10px}
 .chip,.pill,.tag{border-radius:999px}
+
+/* Episode list rows: thumb left, text right, never a full-width banner */
+.epc{display:grid;grid-template-columns:220px 1fr;gap:16px;align-items:start;padding:10px;border-radius:12px}
+.epc:hover{background:rgba(255,255,255,.04)}
+.epc-th{width:220px;height:124px}
+.epc-line{margin-top:2px}
+@media(max-width:720px){.epc{grid-template-columns:140px 1fr}.epc-th{width:140px;height:79px}}
+
+/* Details episodes: horizontal rail again, compact cards */
+.ep-car{flex-direction:row;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory}
+.epc{display:block;width:248px;flex:none;padding:0}
+.epc-th{width:248px;height:140px}
