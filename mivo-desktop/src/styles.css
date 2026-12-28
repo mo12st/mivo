@@ -3693,4 +3693,17 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 .ep-car{flex-direction:column;overflow-x:hidden;overflow-y:visible;scroll-snap-type:none}
 .ep-car>*{width:100%;max-width:100%}
 .epc{--epc-w:100%;width:100%}
-.epc-th{height:auto;aspect-ratio:16/9}
+
+/* Professional UI polish pass: one scale, calm spacing, consistent radii */
+:root{--vpx:28px;--vpy:22px;--fs:13.5px;--r:12px;--card-w:158px}
+#top{height:56px;padding-inline:24px}
+.ib{width:34px;height:34px;border-radius:9px}
+.sbar{height:36px;border-radius:10px}
+h1,.page-title{letter-spacing:-.02em}
+.btn,button.primary{border-radius:10px}
+.card,.poster,.tile{border-radius:12px}
+.section,.rail-section{margin-block:20px}
+.ec{border-radius:12px;padding:8px}
+.ec .th{width:132px;border-radius:9px}
+input,select,textarea{border-radius:10px}
+.chip,.pill,.tag{border-radius:999px}
