@@ -17174,7 +17174,7 @@ function paintPlayerFail(item, episode, reasonKey = "failReasonStream", diag = n
   // more.
   const card = (typeof window !== "undefined" && window.MivoFailCard) || null;
   const failKey = reasonKey === "failReasonStream" && card
-    ? (card.huntReasonKey?.(run?.filmStates) || card.reasonKeyFor(diag))
+    ? (card.huntReasonKey?.(typeof run !== "undefined" ? run?.filmStates : undefined) || card.reasonKeyFor(diag))
     : reasonKey;
   box.innerHTML = card
     ? card.boxHtml({
@@ -18195,6 +18195,7 @@ function renderVideoPlayer(item, url, opts = {}) {
       : (hasPlayed || !stallDeadline
           ? Date.now() + stallMs(phase) : stallDeadline);
     stallTimer = setTimeout(() => {
+      if (window.__mivoNativePlaying) return; // native picture, empty <video> is not a stall
       if (stallFired || video.ended || !document.body.contains(video)) return;
       // v1.8.88: before the first frame a paused element is not the user
       // pausing, it is a stream that never started. This guard returned on
@@ -19284,6 +19285,8 @@ function renderVideoPlayer(item, url, opts = {}) {
     const dur = Number(state?.dur) || 0;
     if (dur > 0) nativeDur = dur;
     if (time > 0) {
+      window.__mivoNativePlaying = true;
+      if (!revealed) reveal();
       if (!state?.paused) {
         const delta = time - nativePos;
         if (ep && delta > 0 && delta <= 12) noteEpPlayed(item, ep, delta);
