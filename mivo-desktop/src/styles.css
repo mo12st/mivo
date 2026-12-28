@@ -3737,3 +3737,11 @@ button:active{transform:scale(.98)}
 .car>*{border-radius:12px}
 .ni{font-weight:600}
 #top{background:color-mix(in srgb,var(--bg) 82%,transparent)}
+
+/* Motion, sound-ready states, player chrome */
+@keyframes mivo-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.section,.rail-section,.dmain{animation:mivo-rise 420ms var(--ease) both}
+.pl .ctl{background:linear-gradient(0deg,rgba(0,0,0,.82),transparent);padding:28px 24px 18px}
+.pl .ctl button{border-radius:10px}
+.pl .ctl button:hover{background:rgba(255,255,255,.14)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
