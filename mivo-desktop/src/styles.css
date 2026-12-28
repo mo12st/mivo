@@ -3678,3 +3678,13 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 [dir=rtl] .co-name{line-height:1.45;min-height:2.9em}
 .co-tile:hover .co-plate{border-color:rgba(255,255,255,.26);transform:translateY(-2px)}
 .co-tile:focus-visible .co-plate{border-color:var(--red)}
+
+/* UI polish pass: details backdrop legibility, episode cards, scrollbars */
+.dhero .shade,.spot .shade{background:linear-gradient(90deg,rgba(5,6,9,.82),rgba(5,6,9,.45) 55%,rgba(5,6,9,.15)),linear-gradient(0deg,rgba(5,6,9,.92),transparent 55%)!important}
+.dmain{position:relative;z-index:2}
+.eps{overflow-x:hidden}
+.ec{min-width:0}
+.ec .th{background:linear-gradient(135deg,#1a1d24,#101218)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:8px}
+::-webkit-scrollbar-track{background:transparent}
