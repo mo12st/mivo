@@ -3728,4 +3728,12 @@ h1,h2,h3{font-family:var(--font-head);letter-spacing:-.025em}
 button{transition:background 160ms var(--ease),color 160ms var(--ease),transform 120ms var(--ease)}
 button:active{transform:scale(.98)}
 :focus-visible{outline:2px solid var(--red);outline-offset:3px;border-radius:8px}
-::selection{background:rgba(240,68,82,.35)}
+::selection{background:color-mix(in srgb,var(--red) 35%,transparent)}
+
+/* Apple TV + Netflix mix: cinematic hero, quiet chrome, poster rails */
+.spot{min-height:62vh}
+.spot .shade{background:linear-gradient(90deg,rgba(0,0,0,.78),rgba(0,0,0,.32) 58%,transparent),linear-gradient(0deg,var(--bg),transparent 42%)}
+.car{gap:14px;padding-bottom:14px}
+.car>*{border-radius:12px}
+.ni{font-weight:600}
+#top{background:color-mix(in srgb,var(--bg) 82%,transparent)}
