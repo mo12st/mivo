@@ -3688,3 +3688,9 @@ body:has(.dwrap) #top .sbar{background:var(--card);border-color:var(--line)}
 ::-webkit-scrollbar{width:8px;height:8px}
 ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:8px}
 ::-webkit-scrollbar-track{background:transparent}
+
+/* Episodes: vertical list, not a horizontal rail */
+.ep-car{flex-direction:column;overflow-x:hidden;overflow-y:visible;scroll-snap-type:none}
+.ep-car>*{width:100%;max-width:100%}
+.epc{--epc-w:100%;width:100%}
+.epc-th{height:auto;aspect-ratio:16/9}
