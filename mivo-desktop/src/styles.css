@@ -3621,6 +3621,10 @@ h1.page-title,.vin>h1{font-size:36px!important;font-weight:700!important}
 .btn{transition:transform 150ms var(--ease),background 150ms var(--ease)}
 .btn:active{transform:scale(.97)}
 
+
+.car>*{transition:transform 250ms var(--ease);transform-origin:center bottom}
+.car>*:hover{transform:scale(1.12);z-index:5;position:relative}
+
 /* The one glass exception (owner's call, 2026-12-23). The global rule
    above switches off every backdrop-filter, blur and shadow for the
    Core 2 Duo target, and it stays as it is. This is the single surface
