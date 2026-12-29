@@ -1,6 +1,8 @@
-<p align="center"><img src="docs/mivo-logo.png" width="140" alt="Mivo ruby gem logo"></p>
+<p align="center"><img src="docs/mivo-logo.png" width="140" alt="Mivo logo"></p>
 
-# Mivo
+# mivo
+
+<p align="center"><strong>STREAM BEYOND</strong></p>
 
 Mivo is a private, cinematic media app for **Windows** — dark-only, minimal, with red as a signal accent. The Windows desktop app defaults to English with an Arabic/RTL toggle.
 
