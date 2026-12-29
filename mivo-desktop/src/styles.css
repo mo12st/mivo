@@ -3767,3 +3767,17 @@ button:active{transform:scale(.98)}
 .welcome-tour{display:none}
 .dmain{margin-top:-120px}
 .dinfo h1{font-size:clamp(30px,3.6vw,48px)}
+
+/* Designer home rebuild: 8px grid, five sizes, approved red logo, 4K */
+.q4k{border:1px solid rgba(255,255,255,.55);border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;letter-spacing:.08em}
+.brand .wordmark{height:28px;width:auto}
+.spot-hero{min-height:64vh}
+.spot-hero .sc{padding:0 48px 40px;max-width:640px}
+.spot-hero .hero-block{display:flex;flex-direction:column;gap:16px}
+.spot-hero .meta{display:flex;gap:12px;align-items:center;font-size:13px}
+.spot-hero .acts{display:flex;gap:12px}
+.spot-hero .btn.lg{height:44px;padding:0 24px;border-radius:8px;font-size:15px;font-weight:600}
+.spot-dots{bottom:16px}
+section.sec{padding:0 48px;margin:32px 0}
+.sec h2{font-size:20px;font-weight:700;margin:0 0 16px}
+@media(max-width:1100px){.spot-hero .sc{padding:0 24px 32px}section.sec{padding:0 24px}}

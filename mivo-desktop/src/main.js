@@ -2647,7 +2647,7 @@ function renderTop() {
     ? { value: oldInp.value, start: oldInp.selectionStart,
         end: oldInp.selectionEnd } : null;
   $("#top").innerHTML = `
-    <div class="brand" aria-label="Mivo"><img class="brand-gem" src="logo-${accentKey()}.png" alt=""><img class="wordmark" src="logo-wordmark.svg" alt="Mivo" width="96" height="34"></div>
+    <div class="brand" aria-label="Mivo"><img class="wordmark" src="logo-wordmark.svg" alt="Mivo" width="96" height="34"></div>
     ${navStack.length || view !== "home" ? `<button class="ib" data-a="back" aria-label="${t("back")}" title="${t("back")}"><span class="flip">${ic("chevL")}</span></button>` : ""}
     ${navHtml()}
     <div class="sp" style="flex:1"></div>
@@ -3216,7 +3216,7 @@ function warmDetailsArt(item) {
 }
 const runtimeLabel = (i) => ORCH?.runtimeLabelFor
   ? ORCH.runtimeLabelFor(runtimeMin(i), settings.lang) : (i?.runtime || null);
-const meta = (i) => `<div class="meta">${+i.rating > 0 && ORCH?.releaseState?.(i)?.state !== "future" ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${runtimeLabel(i) ? `<span>${esc(runtimeLabel(i))}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).map(genreLabel).join(" · "))}</span>` : ""}</div>`;
+const meta = (i) => `<div class="meta">${+i.rating > 0 && ORCH?.releaseState?.(i)?.state !== "future" ? `<span class="rate">${ic("star","f")}${esc(i.rating)}</span>` : ""}${i.year ? `<span>${esc(i.year)}</span>` : ""}<span>${kindLabel(i)}</span>${runtimeLabel(i) ? `<span>${esc(runtimeLabel(i))}</span>` : ""}${i.genres?.length ? `<span>${esc(i.genres.slice(0,3).map(genreLabel).join(" · "))}</span>` : ""}<span class="q4k">4K</span></div>`;
 // Hero/details title treatment: the work's own logo artwork (name
 // as designed) when it exists — from metadata, else constructed
 // metahub logo URLs from the IMDb id — with the plain title text
@@ -22184,7 +22184,7 @@ function showWelcome() {
   // applies immediately, re-shows if closed without choosing.
   modal(`<div class="welcome">
     <div class="welcome-gem wst" style="--d:0ms">
-      <img class="brand-gem" src="logo-${accentKey()}.png" alt="">
+      
       <img class="wordmark" src="logo-wordmark.svg" alt="Mivo" width="96" height="34">
     </div>
     <h2 class="wst" style="--d:90ms">${esc(t("welcomeTitle"))} <span dir="auto">${["ar","eg"].includes(settings.lang) ? "Welcome to Mivo" : "أهلًا بيك في Mivo"}</span></h2>
