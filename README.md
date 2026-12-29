@@ -1,6 +1,8 @@
-<p align="center"><img src="docs/mivo-logo.png" width="140" alt="Mivo ruby gem logo"></p>
+<p align="center"><img src="docs/mivo-logo.png" width="140" alt="Mivo logo"></p>
 
-# Mivo
+# mivo
+
+<p align="center"><strong>STREAM BEYOND</strong></p>
 
 Mivo is a private, cinematic media app for **Windows** — dark-only, minimal, with red as a signal accent. The Windows desktop app defaults to English with an Arabic/RTL toggle.
 
@@ -31,16 +33,40 @@ A Tauri 2 app (Rust core, web UI) — see [`mivo-desktop/README.md`](mivo-deskto
 
 ### Windows desktop
 
-Requirements: Node.js, Rust (stable), and Windows build tools (MSVC) on Windows.
+Requirements: Node.js, Rust (stable), Python 3 with Pillow, and Windows build tools (MSVC) on Windows.
 
-```bash
+A fresh clone does **not** build by itself: the app icons and the native
+player binaries are generated/fetched, not committed to git. Run these steps
+in order (this is exactly what CI does):
+
+```powershell
+# 1. Generate the app icons (src-tauri/icons/)
+pip install pillow
+python mivo-desktop/scripts/make_icons.py
+
+# 2. Fetch the pinned, hash-verified native player binaries
+#    (libmpv-2.dll, vulkan-1.dll, VulkanRT-License.txt into src-tauri/resources/)
 cd mivo-desktop
+./scripts/fetch-libmpv.ps1
+python scripts/check-libmpv-imports.py   # import-table gate
+
+# 3. Install, test, build
 npm install
+npm test
 npm run dev     # development
 npm run build   # NSIS (.exe) + MSI installers
 ```
 
-Installers are also built by the **Mivo desktop (Windows)** GitHub Actions workflow; download the `mivo-desktop-windows` artifact from a run.
+Notes:
+
+- `libmpv-2.dll` (~123 MB) is deliberately not in git; `fetch-libmpv.ps1`
+  downloads the pinned build and verifies its hashes before bundling.
+- Running the built `.exe` alone, without `libmpv-2.dll` beside it, makes the
+  native player unavailable and Mivo falls back to the HTML5 player. Always
+  test playback from the installed build, not a loose exe.
+- Installers are also built by the **Mivo desktop (Windows)** GitHub Actions
+  workflow; download the `mivo-desktop-windows` artifact from a manual
+  (publish) run. Push runs produce proof/screenshot artifacts, not installers.
 
 ## Status
 
