@@ -3626,15 +3626,56 @@ h1.page-title,.vin>h1{font-size:36px!important;font-weight:700!important}
 .car>*:hover{transform:scale(1.12);z-index:5;position:relative}
 
 
-/* Professional UI/UX rebuild: liquid glass, typography, spacing */
-:root{--font:"Segoe UI Variable","Segoe UI",Inter,system-ui,sans-serif;--r:16px;--glass:rgba(255,255,255,.10);--glass2:rgba(255,255,255,.16);--line:rgba(255,255,255,.18)}
-body{font-family:var(--font)!important;letter-spacing:-.01em}
-.btn,button{border-radius:999px!important;font-family:var(--font)!important;font-weight:600!important;background:var(--glass)!important;border:1px solid var(--line)!important;color:#fff!important;padding:10px 22px!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 8px 24px rgba(0,0,0,.25)}
-.btn:hover,button:hover{background:var(--glass2)!important}
-.btn-primary,.play-btn{background:#fff!important;color:#000!important}
-h1,h2,h3{letter-spacing:-.03em!important;font-weight:700!important}
-.card,.epc{border-radius:var(--r)!important;overflow:hidden}
-input{border-radius:999px!important;background:var(--glass)!important;border:1px solid var(--line)!important;color:#fff!important;padding:10px 18px!important}
+/* Professional UI/UX rebuild: scoped liquid glass, typography, spacing.
+   Liquid glass is an action-button treatment only. It must never be
+   applied to every <button>: navigation, the hero artwork, cards,
+   icon buttons and the avatar are buttons in the DOM, and the old
+   global rule turned all of them into padded pills (oval hero,
+   pill navigation, clipped Home label, garbled search/avatar).
+   The glass look is gradients + inset highlights, no backdrop blur,
+   so the Core 2 Duo pays nothing for it. */
+:root{--glass:linear-gradient(180deg,rgba(255,255,255,.20),rgba(255,255,255,.07) 55%,rgba(255,255,255,.04));--glass-hover:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,.12) 55%,rgba(255,255,255,.07));--glass-line:rgba(255,255,255,.28);--glass-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.08),0 10px 28px rgba(0,0,0,.35)}
+body{font-family:var(--font-body);letter-spacing:-.01em}
+button{font-family:inherit}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:0 26px;border-radius:999px;border:1px solid var(--glass-line);background:var(--glass);color:#fff;font:600 15px/1 var(--font-body);letter-spacing:-.01em;box-shadow:var(--glass-shadow);cursor:pointer;transition:background 160ms var(--ease),transform 140ms var(--ease),border-color 160ms var(--ease)}
+.btn:hover{background:var(--glass-hover);border-color:rgba(255,255,255,.42)}
+.btn:active{transform:scale(.975)}
+.btn svg{width:19px;height:19px;flex:none}
+.btn.p{background:linear-gradient(180deg,#fff,#e9e9ec);border-color:rgba(255,255,255,.9);color:#101012;box-shadow:inset 0 1px 0 #fff,0 10px 28px rgba(0,0,0,.35)}
+.btn.p:hover{background:#fff}
+.btn.p svg{color:#e50914}
+.btn.s{background:var(--glass);color:#fff}
+.btn.g{background:transparent;border-color:transparent;box-shadow:none;color:var(--soft)}
+.btn.g:hover{background:rgba(255,255,255,.10);color:#fff}
+.btn.sm{min-height:36px;padding:0 18px;font-size:13.5px}
+.btn.lg{min-height:50px;padding:0 32px;font-size:16px}
+/* Navigation is words on the artwork, never pills. */
+#top #side .ni{width:auto!important;height:40px!important;padding:0 10px!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;color:rgba(255,255,255,.72);font:600 14.5px/1 var(--font-body);position:relative}
+#top #side .ni .lbl{display:inline!important}
+#top #side .ni:hover{color:#fff;background:none!important}
+#top #side .ni.on{color:#fff}
+#top #side .ni.on::after{content:"";position:absolute;inset-inline:10px;bottom:2px;height:2.5px;border-radius:2px;background:#ff2138}
+/* Icon tools and avatar keep their own shapes. */
+#top .ib{width:40px;height:40px;padding:0;border:0;border-radius:50%;background:transparent;color:#fff;box-shadow:none;display:grid;place-items:center}
+#top .ib:hover{background:rgba(255,255,255,.14)}
+#top .prof-top{padding:0!important;border:0!important;background:none!important;box-shadow:none!important;border-radius:50%}
+#top .sbar{height:40px;border-radius:999px;background:rgba(12,12,14,.55);border:1px solid rgba(255,255,255,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+#top .sbar input{background:none!important;border:0!important;box-shadow:none!important;padding:0!important;color:#fff;font:500 14px/1 var(--font-body)}
+/* Hero artwork is a full-bleed rectangle, never a button pill. */
+.spot-hero{border-radius:0!important;overflow:hidden}
+.spot-hero .spot-img{padding:0!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+.spot-hero .sc{padding-inline:56px}
+.spot-hero .acts{display:flex;gap:14px;align-items:center}
+@media(max-width:1100px){#top #side .ni{padding:0 7px!important;font-size:13.5px}.spot-hero .sc{padding-inline:32px}}
+/* Rails share the hero's left edge; cards keep poster radii. */
+.vin-home .rail .rh,.vin-library .rail .rh{padding-inline:56px!important}
+.vin-home .car,.vin-library .car{padding-inline:56px!important}
+@media(max-width:1100px){.vin-home .rail .rh,.vin-library .rail .rh,.vin-home .car,.vin-library .car{padding-inline:32px!important}}
+.mc .poster,.card{border-radius:12px;overflow:hidden}
+.tag,.chip{min-height:34px;padding:0 16px;border-radius:999px;font:600 13px/1 var(--font-body)}
+h1,h2,h3{font-family:var(--font-head);letter-spacing:-.025em}
+.about-panel{width:min(1380px,calc(100% - 112px));margin-inline:auto;padding:28px 32px;box-sizing:border-box}
+@media(max-width:1100px){.about-panel{width:calc(100% - 64px);padding:24px}}
 
 /* The one glass exception (owner's call, 2026-12-23). The global rule
    above switches off every backdrop-filter, blur and shadow for the
@@ -3776,9 +3817,9 @@ input{border-radius:999px!important;background:var(--glass)!important;border:1px
 :root{--vpx:28px;--vpy:22px;--fs:13.5px;--r:12px;--card-w:158px}
 #top{height:56px;padding-inline:24px}
 .ib{width:34px;height:34px;border-radius:9px}
-.sbar{height:36px;border-radius:10px}
+.sbar{height:40px;border-radius:999px}
 h1,.page-title{letter-spacing:-.02em}
-.btn,button.primary{border-radius:10px}
+.btn{border-radius:999px}
 .card,.poster,.tile{border-radius:12px}
 .section,.rail-section{margin-block:20px}
 .ec{border-radius:12px;padding:8px}
@@ -3814,7 +3855,7 @@ button:active{transform:scale(.98)}
 .car{gap:14px;padding-bottom:14px}
 .car>*{border-radius:12px}
 .ni{font-weight:600}
-#top{background:color-mix(in srgb,var(--bg) 82%,transparent)}
+#top{background:linear-gradient(180deg,rgba(0,0,0,.62),transparent)}
 
 /* Motion, sound-ready states, player chrome */
 @keyframes mivo-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
@@ -3854,7 +3895,7 @@ button:active{transform:scale(.98)}
 .spot-hero .hero-block{display:flex;flex-direction:column;gap:16px}
 .spot-hero .meta{display:flex;gap:12px;align-items:center;font-size:13px}
 .spot-hero .acts{display:flex;gap:12px}
-.spot-hero .btn.lg{height:44px;padding:0 24px;border-radius:8px;font-size:15px;font-weight:600}
+.spot-hero .btn.lg{height:50px;padding:0 32px;border-radius:999px;font-size:16px;font-weight:600}
 .spot-dots{bottom:16px}
 section.sec{padding:0 48px;margin:32px 0}
 .sec h2{font-size:20px;font-weight:700;margin:0 0 16px}
