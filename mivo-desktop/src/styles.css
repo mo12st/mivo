@@ -3676,6 +3676,25 @@ button{font-family:inherit}
 h1,h2,h3{font-family:var(--font-head);letter-spacing:-.025em}
 .about-panel{width:min(1380px,calc(100% - 112px));margin-inline:auto;padding:28px 32px;box-sizing:border-box}
 @media(max-width:1100px){.about-panel{width:calc(100% - 64px);padding:24px}}
+/* Details + chrome fixes from the owner's device screenshot:
+   readable nav over bright backdrops, no blue primary, no empty
+   search pill, avatar never clipped, calm About text. */
+#top{box-sizing:border-box;width:100%;padding-inline:32px!important;gap:18px}
+#top .sbar{width:230px;flex:none;padding-inline:16px;gap:10px;justify-content:flex-start}
+#top .sbar input{display:block!important;flex:1;min-width:0}
+#top .sbar input::placeholder{color:rgba(255,255,255,.55)}
+#top .prof-top{flex:none;margin-inline-end:2px}
+body:has(.dwrap) #top{background:linear-gradient(180deg,rgba(0,0,0,.78),rgba(0,0,0,.35) 70%,transparent)!important;border-bottom:0!important}
+body:has(.dwrap) #top #side .ni{color:rgba(255,255,255,.82);text-shadow:0 1px 8px rgba(0,0,0,.8)}
+body:has(.dwrap) #top #side .ni.on{color:#fff}
+.dwrap .dback{height:min(58vh,560px)!important}
+.dback .shade{background:linear-gradient(90deg,rgba(0,0,0,.72),rgba(0,0,0,.28) 55%,rgba(0,0,0,.08)),linear-gradient(0deg,var(--bg) 2%,transparent 48%)!important}
+.dinfo .acts .btn.lg{height:50px;border-radius:999px!important;padding-inline:30px}
+.dinfo .acts .btn.p{background:linear-gradient(180deg,#fff,#e9e9ec)!important;color:#101012!important;border-color:rgba(255,255,255,.9)!important;box-shadow:inset 0 1px 0 #fff,0 10px 28px rgba(0,0,0,.35)!important}
+.dinfo .acts .btn.p svg{color:#e50914!important}
+.dinfo .acts .btn.s{background:var(--glass)!important;border:1px solid var(--glass-line)!important;color:#fff!important;box-shadow:var(--glass-shadow)!important}
+.about-panel .d-overview.two-col{columns:1;max-width:78ch}
+.modal:has(.welcome){width:min(480px,calc(100vw - 40px))!important;border:1px solid rgba(255,255,255,.14)!important;box-shadow:0 32px 80px rgba(0,0,0,.6)!important}
 
 /* The one glass exception (owner's call, 2026-12-23). The global rule
    above switches off every backdrop-filter, blur and shadow for the
