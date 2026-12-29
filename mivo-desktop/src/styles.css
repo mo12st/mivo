@@ -3599,6 +3599,20 @@ section.sec{background:none;border:0;box-shadow:none;padding:0 48px;margin:28px 
 .spot.spot-hero{margin:-72px 0 0!important;width:100%!important}
 section.sec{padding:0 48px!important}
 
+
+/* All screens concept system */
+.vin-home .rail,.vin-library .rail{margin-inline:0!important}
+.vin-home .rail .rh,.vin-library .rail .rh{padding-inline:0!important}
+.vin-home .car,.vin-library .car{padding-inline:0!important}
+.dback{height:56vh!important;margin:0!important;border:0!important;border-radius:0!important;width:100%!important}
+.dmain{margin-top:-160px!important;padding:0 48px!important}
+.dinfo h1{font-size:clamp(32px,4vw,52px)!important;line-height:1.05!important}
+.dbody{padding:24px 48px!important}
+.ep-car{display:flex!important;gap:16px!important;overflow-x:auto!important}
+.epc{width:260px!important;flex:none!important}
+h1.page-title,.vin>h1{font-size:36px!important;font-weight:700!important}
+.modal:has(.welcome){width:min(520px,calc(100vw - 40px))!important;border-radius:20px!important;padding:36px!important}
+
 /* The one glass exception (owner's call, 2026-12-23). The global rule
    above switches off every backdrop-filter, blur and shadow for the
    Core 2 Duo target, and it stays as it is. This is the single surface
