@@ -153,7 +153,11 @@ Start-Sleep -Seconds 12
 Log "stage: guest"
 Resize 1024 720
 Start-Sleep -Seconds 3
-ClickAt 662 618 "guest"
+Shot "welcome-1024x720"
+# The guest button is the last control in the welcome card; the old
+# (662,618) hit the card's empty margin, the frame never changed and
+# the stage failed without ever dismissing the welcome.
+ClickAt 512 531 "guest"
 Start-Sleep -Seconds 3
 Shot "home-1024x720"
 
@@ -166,6 +170,18 @@ if ((ShotHash "toggles-1024x720") -eq (ShotHash "home-1024x720")) {
 }
 [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
 Start-Sleep -Seconds 2
+
+Log "stage: details"
+# No stage ever opened the details page: every details report so far was
+# argued from CSS only. More Details sits beside Play in the hero.
+ClickAt 315 438 "more-details"
+Start-Sleep -Seconds 8
+Shot "details-1024x720"
+if ((ShotHash "details-1024x720") -eq (ShotHash "home-1024x720")) {
+  FailStage "details" "details did not open (md5 equals home)"
+}
+ClickAt 30 60 "details-back"
+Start-Sleep -Seconds 3
 
 Log "stage: watch now"
 ClickAt 123 414 "watch-now"
