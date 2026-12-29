@@ -3613,6 +3613,14 @@ section.sec{padding:0 48px!important}
 h1.page-title,.vin>h1{font-size:36px!important;font-weight:700!important}
 .modal:has(.welcome){width:min(520px,calc(100vw - 40px))!important;border-radius:20px!important;padding:36px!important}
 
+
+/* Aurales UI tokens adapted (MIT, attribution in NOTICE) */
+:root{--bg:#000;--bg2:#0d0d0d;--card:#111;--elev:#161616;--ease:cubic-bezier(.16,1,.3,1)}
+.car>*{transition:transform 200ms var(--ease)}
+.car>*:hover{transform:translateY(-4px) scale(1.02)}
+.btn{transition:transform 150ms var(--ease),background 150ms var(--ease)}
+.btn:active{transform:scale(.97)}
+
 /* The one glass exception (owner's call, 2026-12-23). The global rule
    above switches off every backdrop-filter, blur and shadow for the
    Core 2 Duo target, and it stays as it is. This is the single surface
