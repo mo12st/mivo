@@ -19,3 +19,17 @@
   body:has(.dwrap) .dback img.bg{object-position:center 24%}
   body:has(.dwrap) #top{background:linear-gradient(180deg,rgba(0,0,0,.88),rgba(0,0,0,.6) 72%,rgba(0,0,0,.22))!important}
 }
+
+/* Build #927 frame fixes: at 1024 the top bar overflowed — nav +
+   230px search + icons + back button pushed the avatar past the
+   right edge on Details and clipped it on Home. The bar now fits:
+   tighter gaps, narrower search, nav may shrink, avatar never does.
+   Welcome bilingual title stacks instead of cramming one line. */
+html,body{overflow-x:hidden}
+@media(max-width:1100px){
+  #top{padding-inline:20px!important;gap:12px!important;max-width:100vw;box-sizing:border-box}
+  #top .brand,#top .prof-top,#top .ib{flex:none}
+  #top #side{min-width:0;overflow:hidden}
+  #top .sbar{width:170px!important;flex:none}
+}
+.welcome h2 span{display:block;margin-top:6px;font-size:.62em;font-weight:600;opacity:.85}

@@ -18,6 +18,9 @@ using System.Runtime.InteropServices;
 public class W {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
@@ -30,13 +33,20 @@ $log = "$out/ci-shots.log"
 function Log($m) { "$([DateTime]::UtcNow.ToString('o')) $m" | Tee-Object -FilePath $log -Append }
 
 function Shot($name) {
+  # Capture the CLIENT area only: GetWindowRect includes the invisible
+  # resize border, so frames carried a strip of whatever window sat
+  # beside the app and the avatar looked clipped at the right edge.
+  [void][W]::SetForegroundWindow($script:hwnd)
+  Start-Sleep -Milliseconds 300
   $r = New-Object W+RECT
-  [void][W]::GetWindowRect($script:hwnd, [ref]$r)
+  [void][W]::GetClientRect($script:hwnd, [ref]$r)
+  $pt = New-Object W+POINT; $pt.X = 0; $pt.Y = 0
+  [void][W]::ClientToScreen($script:hwnd, [ref]$pt)
   $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
-  if ($w -le 0 -or $h -le 0) { Log "FAIL $name window rect empty"; return }
+  if ($w -le 0 -or $h -le 0) { Log "FAIL $name client rect empty"; return }
   $bmp = New-Object System.Drawing.Bitmap $w, $h
   $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
+  $g.CopyFromScreen($pt.X, $pt.Y, 0, 0, (New-Object System.Drawing.Size $w, $h))
   $bmp.Save("$out/$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose()
   Log "shot $name ${w}x${h}"
@@ -180,13 +190,16 @@ Shot "details-1024x720"
 if ((ShotHash "details-1024x720") -eq (ShotHash "home-1024x720")) {
   FailStage "details" "details did not open (md5 equals home)"
 }
-ClickAt 30 60 "details-back"
+ClickAt 170 64 "details-back"
 Start-Sleep -Seconds 3
 
 Log "stage: watch now"
-ClickAt 123 414 "watch-now"
+ClickAt 147 438 "watch-now"
 Start-Sleep -Seconds 18
 Shot "player-1024x720"
+if ((ShotHash "player-1024x720") -eq (ShotHash "details-1024x720")) {
+  FailStage "player" "player shot identical to details (player never opened)"
+}
 $crash = Join-Path $env:APPDATA "Mivo/crash.log"
 function CopyAppLog { if (Test-Path $crash) { Copy-Item $crash "$out/app-crash.log" -Force } }
 $appLog = if (Test-Path $crash) { Get-Content $crash -Tail 400 | Out-String } else { "" }
