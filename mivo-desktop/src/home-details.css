@@ -1,0 +1,85 @@
+/* Home + Details rebuilt from zero (owner verdict on build #929:
+   «لسا التصميم زي ماهو»). This sheet loads last and owns these two
+   screens outright: full-bleed cinematic hero, floating glass chrome,
+   rails overlapping the hero foot, premium Details. Liquid glass is
+   gradient + hairline only — no backdrop-filter (Core 2 Duo, and the
+   one glass exception stays .d-overview). Type scale: 13/16/20/28/56.
+   Spacing on the 8px grid. Exact red logo and 4K badge untouched. */
+:root{--mivo-red:#FF2138;--mivo-red2:#FF5A3C;--void:#050507;--glass:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.05) 55%,rgba(255,255,255,.09));--glass-line:rgba(255,255,255,.22)}
+body{background:var(--void)}
+#view{padding:0 0 64px!important;background:var(--void)}
+/* Floating chrome over the hero */
+#top{position:absolute;top:0;left:0;right:0;z-index:60;height:72px;padding-inline:40px;gap:24px;background:linear-gradient(180deg,rgba(5,5,7,.72),rgba(5,5,7,0));border:0}
+#top .brand .wordmark,#top .brand img{height:34px;width:auto}
+#top #side{display:flex;flex-direction:row;gap:4px;width:auto;background:none;border:0;padding:0}
+#top .ni{width:auto;height:40px;padding-inline:14px;border-radius:999px;font-size:16px;font-weight:600;color:rgba(255,255,255,.78)}
+#top .ni:hover{background:rgba(255,255,255,.10);color:#fff}
+#top .ni.on{background:none;color:#fff;box-shadow:inset 0 -3px 0 var(--mivo-red)}
+#top .ni.on::before{display:none}
+#top .sbar{position:static;transform:none;margin-inline-start:auto;width:230px;height:40px;border-radius:999px;background:var(--glass);border:1px solid var(--glass-line);color:#fff}
+#top .sbar input{color:#fff}
+#top .ib{width:40px;height:40px;border-radius:50%;background:var(--glass);border:1px solid var(--glass-line);color:#fff}
+#top .prof-top{flex:none}
+/* Hero: full-bleed, bottom-anchored, huge title */
+.spot.spot-hero{height:82vh;min-height:520px;border-radius:0;margin:0;background:var(--void)}
+.spot-hero .slide .art img{object-position:center 18%}
+.spot-hero .shade{background:linear-gradient(90deg,rgba(5,5,7,.86) 0%,rgba(5,5,7,.45) 46%,rgba(5,5,7,0) 78%),linear-gradient(0deg,var(--void) 2%,rgba(5,5,7,0) 46%),linear-gradient(180deg,rgba(5,5,7,.45),rgba(5,5,7,0) 26%)}
+[dir=rtl] .spot-hero .shade{background:linear-gradient(270deg,rgba(5,5,7,.86) 0%,rgba(5,5,7,.45) 46%,rgba(5,5,7,0) 78%),linear-gradient(0deg,var(--void) 2%,rgba(5,5,7,0) 46%),linear-gradient(180deg,rgba(5,5,7,.45),rgba(5,5,7,0) 26%)}
+.spot-hero .sc{width:min(680px,92%);padding:0 56px 88px;justify-content:flex-end;gap:16px}
+.spot-hero .hero-block{gap:16px}
+.spot-hero .sc h1{font-size:56px;line-height:1.02;font-weight:800;letter-spacing:-.03em}
+.spot-hero .spot-logo{max-width:min(520px,94%);max-height:160px;filter:drop-shadow(0 8px 32px rgba(0,0,0,.55))}
+.spot-hero .meta{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:16px;font-weight:600;color:rgba(255,255,255,.92)}
+.spot-hero .meta .rate{color:#FFC24D}
+.spot-hero .q4k{border:1px solid rgba(255,255,255,.65);border-radius:6px;padding:2px 8px;font-size:13px;font-weight:800;letter-spacing:.08em;color:#fff}
+.spot-hero .hero-ov,.spot-hero .sc p{font-size:16px;line-height:1.5;color:rgba(255,255,255,.86);max-width:52ch;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.spot-hero .acts{display:flex;gap:16px;margin-top:8px}
+.spot-hero .btn.lg{height:56px;padding:0 40px;border-radius:999px;font-size:16px;font-weight:700}
+.spot-hero .btn.p{background:#fff;color:#0A0A0C}
+.spot-hero .btn.p:hover{background:rgba(255,255,255,.86)}
+.spot-hero .btn.s{background:var(--glass);border:1px solid var(--glass-line);color:#fff}
+.spot-hero .btn.s:hover{background:linear-gradient(160deg,rgba(255,255,255,.24),rgba(255,255,255,.10))}
+.spot-dots{display:none}
+/* Rails overlap the hero foot, big calm titles, See All right */
+.rail,section.sec{padding:0 56px;margin:40px 0 0;position:relative;z-index:4}
+.spot-hero + .rail,.spot-hero + section.sec{margin-top:-56px}
+.rh{margin:0 0 16px;align-items:flex-end}
+.rh h2,.rh h3,section.sec>h3{font-size:28px;font-weight:800;letter-spacing:-.02em;margin:0;padding:0}
+.rh h2::before{display:none}
+.rh .rsub{font-size:13px;color:rgba(255,255,255,.55);margin-top:4px}
+.rh .explore{font-size:16px;font-weight:600;color:rgba(255,255,255,.75)}
+.car{gap:16px;padding:8px 4px 24px;margin:-8px -4px 0}
+.mc{width:184px}
+.mc .poster{border-radius:16px;border:1px solid rgba(255,255,255,.08);transition:transform 220ms cubic-bezier(.2,.7,.2,1)}
+.mc:hover .poster,.mc:focus-visible .poster{transform:translateY(-8px) scale(1.06)}
+.mc .mt{font-size:16px;font-weight:700;margin-top:12px}
+.mc .my{font-size:13px;color:rgba(255,255,255,.55)}
+/* Details: cinematic backdrop, poster overlapping, glass actions */
+.dwrap{background:var(--void)}
+.dback{height:64vh;min-height:440px}
+.dback .shade,.dback::after{background:linear-gradient(0deg,var(--void) 4%,rgba(5,5,7,0) 52%),linear-gradient(90deg,rgba(5,5,7,.55),rgba(5,5,7,0) 60%)}
+.dmain{padding:0 56px;margin-top:-160px;display:grid;grid-template-columns:232px 1fr;gap:40px;align-items:end;position:relative;z-index:3}
+.dposter{border-radius:16px;overflow:hidden;border:1px solid rgba(255,255,255,.14)}
+.dinfo h1,.dtitle{font-size:56px;line-height:1.02;font-weight:800;letter-spacing:-.03em}
+.dinfo .meta,.facts-line{font-size:16px;font-weight:600;color:rgba(255,255,255,.88)}
+.dinfo .acts{display:flex;flex-wrap:wrap;gap:16px;margin-top:24px}
+.dinfo .btn.lg{height:56px;padding:0 32px;border-radius:999px;font-size:16px;font-weight:700}
+.dinfo .btn.p{background:#fff;color:#0A0A0C}
+.dinfo .btn.s{background:var(--glass);border:1px solid var(--glass-line);color:#fff}
+.about-panel{padding:40px 56px 0;max-width:920px}
+.about-h{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.5)}
+.d-overview{font-size:16px;line-height:1.65;color:rgba(255,255,255,.88)}
+.dbody{padding:0 0 24px}
+.dbody .rail,.dbody section.sec{padding:0 56px}
+@media(max-width:1100px){
+  #top{padding-inline:24px;gap:12px}
+  #top .sbar{width:170px}
+  #top .ni{padding-inline:10px;font-size:13px}
+  .spot-hero .sc{padding:0 32px 72px}
+  .spot-hero .sc h1,.dinfo h1,.dtitle{font-size:40px}
+  .rail,section.sec,.dbody .rail,.dbody section.sec{padding:0 32px}
+  .dmain{padding:0 32px;grid-template-columns:184px 1fr;gap:24px;margin-top:-120px}
+  .about-panel{padding:32px 32px 0}
+  .mc{width:160px}
+}
+@media(prefers-reduced-motion:reduce){.mc .poster{transition:none}}
