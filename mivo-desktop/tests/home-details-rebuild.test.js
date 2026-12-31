@@ -17,3 +17,14 @@ test("avatar chrome and 4K badge preserved", () => {
   assert.match(css, /#top \.prof-top\{flex:none\}/);
   assert.match(css, /\.q4k\{/);
 });
+test("build 931: hero not pulled into nav, logo capped, meta one line", () => {
+  assert.match(css, /\.spot\.spot-hero\{[^}]*margin:0!important/);
+  assert.match(css, /\.spot-hero \.spot-logo\{[^}]*max-height:120px/);
+  assert.match(css, /\.spot-hero \.sc\{position:absolute;[^}]*bottom:0;top:auto/);
+  assert.match(css, /\.spot-hero \.meta\{[^}]*flex-wrap:nowrap;white-space:nowrap/);
+});
+test("build 931: top bar fits 1024, avatar inside; details meta unclipped", () => {
+  assert.match(css, /#top\{padding-inline:16px!important;gap:8px!important\}/);
+  assert.match(css, /\.dmain\{[^}]*margin-top:-96px!important/);
+  assert.match(css, /\.dinfo \.facts-line\{position:relative;z-index:5/);
+});
