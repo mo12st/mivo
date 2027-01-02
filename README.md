@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/mivo-logo.png" width="140" alt="Mivo logo"></p>
 
-# mivo
+# Mivo
 
 <p align="center"><strong>STREAM BEYOND</strong></p>
 
@@ -23,7 +23,7 @@ A Tauri 2 app (Rust core, web UI) — see [`mivo-desktop/README.md`](mivo-deskto
 
 - Real catalog (Cinemeta), home spotlight and rails, Movies / TV / Anime / Discover, rich details with episodes, cast and trailer.
 - Playback in Mivo's own player: automatic best-quality source selection with fallback, real dubbing/subtitle options only, Arabic subtitles fetched online when available, fullscreen on play, seamless server switching, 8D audio option.
-- MegaRepo repositories can be imported on desktop; extensions are tried through a native provider engine (Android plugin code itself cannot run on PC, and protected servers may fall back to their own embed player).
+- MegaRepo repositories can be imported on desktop; extensions are tried through a native provider engine (Android plugin code itself cannot run on PC, and protected servers that cannot be extracted to a direct stream are skipped — video only ever plays in Mivo's own player, never in a server embed).
 - Smart Downloads, Skip Intro/Recap, autoplay and Continue Watching, personalized recommendations, Scene Bookmarks, Picture-in-Picture, Taste DNA, Cinema Wrapped monthly report.
 - Library lists: My List, Favorites, Watched, Not Interested, Favorite Characters; Anime section with currently-airing titles and newly released episodes.
 - Full Settings Center (12 searchable sections), Episode Opening Behavior modes, Google sign-in.
