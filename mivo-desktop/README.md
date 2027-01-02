@@ -19,25 +19,39 @@ The Windows desktop version of Mivo, built with **Tauri 2**: a Rust core with a 
 
 No ads, and no fake ratings, cast, dubbings or placeholder data.
 
-## Run in dev
+## Build and run
 
-Requirements: Node.js, Rust (stable), and Windows build tools (MSVC) on Windows.
+Mivo desktop is Windows-only, and a fresh clone does not build by itself: `src-tauri/icons/` and the three player files in `src-tauri/resources/` are gitignored, generated or fetched. The full, current steps live in the root README under [Building → Windows desktop](../README.md#building).
 
-```bash
+Requirements: Node.js 24, Rust stable with the MSVC toolchain, Python 3 with Pillow, and 7-Zip on PATH (the player fetch needs it).
+
+**Icons first.** Tauri embeds them at `generate_context!`, so nothing compiles without them, dev included.
+
+```powershell
+# from the repo root
+pip install pillow
+python mivo-desktop/scripts/make_icons.py
+```
+
+**Run in dev.**
+
+```powershell
 cd mivo-desktop
 npm install
 npm run dev
 ```
 
-## Build the Windows installer
+**Build the Windows installer.** Needs the player files as well: the bundle carries them.
 
-```bash
+```powershell
 cd mivo-desktop
 npm install
+pwsh -File scripts/fetch-libmpv.ps1
+python scripts/check-libmpv-imports.py
 npm run build
 ```
 
-Output: NSIS (`.exe`) and MSI (`.msi`) installers in `src-tauri/target/release/bundle/`. The **Mivo desktop (Windows)** GitHub Actions workflow builds the same installers and uploads them as the `mivo-desktop-windows` artifact.
+Output: NSIS (`.exe`) and MSI (`.msi`) in `src-tauri/target/release/bundle/`. `npm run build` runs `npm test` and `cargo test` first, so a failing test stops the build before Tauri starts. The **Mivo desktop (Windows)** workflow builds the same installers; only a manual run with `publish` enabled attaches them to a release.
 
 ## Architecture
 
